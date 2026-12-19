@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+
+# Downloaded test samples are fetched on demand, never committed
+tests/corpus/**/*.evtx
+tests/corpus/**/*.log
+tests/corpus/**/*.gz
+tests/corpus/**/*.zeek
+tests/corpus/**/downloads/
+
+# Editor and OS noise
+.DS_Store
+.vscode/
+.idea/
