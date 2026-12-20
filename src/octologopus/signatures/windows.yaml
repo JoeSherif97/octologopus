@@ -1,0 +1,17 @@
+- id: windows.evtx.binary
+  family: windows
+  product: evtx
+  checks:
+    - type: magic
+      offset: 0
+      value: "ElfFile"
+      window: start
+  weight: 1.0
+
+- id: windows.evtx.xml
+  family: windows
+  product: evtx_xml
+  checks:
+    - type: header_line
+      prefix: "<Event xmlns"
+  weight: 1.0
