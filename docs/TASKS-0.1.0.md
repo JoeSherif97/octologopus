@@ -53,6 +53,29 @@ Adds dependency: PyYAML (accepted in PLAN decision 4).
 
 Verify: a valid sample file loads; a file missing `weight` fails with an error that names the file and the entry.
 
+### T4.1. Signature manifest
+
+Purpose: detect any change to the signature files that did not go through review, such as an edited rule that makes one log type look like another.
+
+Create: `src\octologopus\signatures\MANIFEST.sha256`, a plain-text list with one line per signature file in the format `<sha256>  <filename>`, the same format the standard `sha256sum` tool uses.
+
+Create: `src\octologopus\manifest.py` with two functions:
+- `verify_manifest(signature_dir)`: computes the SHA-256 of every signature file, compares it with the manifest, and raises an error that names the file if any hash differs, if a listed file is missing, or if a `.yaml` file exists that is not in the manifest.
+- `write_manifest(signature_dir)`: regenerates the manifest. This is a deliberate developer step, run by hand after a rule change has been reviewed. It is never run automatically.
+
+Behavior: the signature loader (T4) calls `verify_manifest` before it reads any rule. A failed check stops the run with a clear error and returns no result.
+
+Verify, using a copy of the signature folder in a scratch location (never the original):
+- an unchanged copy passes
+- a copy with one byte changed in one rule fails and names that file
+- a copy with an extra unlisted `.yaml` file fails
+- a copy with a listed file deleted fails
+- `write_manifest` on the edited copy makes the check pass again
+
+Limit to document in the README: the manifest protects against accidental and casual edits. Anyone who can edit both the rules and the manifest can bypass it. Signing the manifest is a release concern for later.
+
+Git: commit the manifest and its check with the T4 work, one commit per task.
+
 ### T5. Check types
 
 Create: `src\octologopus\checks.py` with the five 0.1.0 check types: byte magic at an offset, regex on a line, header line present, required field-name set, delimiter structure.
