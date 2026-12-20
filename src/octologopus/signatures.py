@@ -6,6 +6,8 @@ from typing import Any, Dict, List, Optional, Union
 
 import yaml
 
+from octologopus.manifest import verify_manifest
+
 KNOWN_CHECK_TYPES = frozenset(
     {"magic", "line_regex", "header_line", "field_names", "delimiter"}
 )
@@ -93,6 +95,7 @@ def load_signatures(directory: Union[str, Path]) -> List[Signature]:
     files = sorted(folder.glob("*.yaml"))
     if not files:
         raise SignatureError(f"no signature files (*.yaml) found in {folder}")
+    verify_manifest(folder)
 
     signatures: List[Signature] = []
     seen: Dict[str, str] = {}
