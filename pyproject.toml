@@ -15,7 +15,7 @@ classifiers = [
     "Topic :: Security",
     "Topic :: System :: Logging",
 ]
-dependencies = []
+dependencies = ["PyYAML>=6.0"]
 
 [project.scripts]
 octologopus = "octologopus.cli:main"
