@@ -8,6 +8,7 @@ from octologopus.result import UNKNOWN, Result
 from octologopus.signatures import Signature
 
 DEFAULT_THRESHOLD = 0.7
+WINDOW_NAMES = ("start", "middle", "end", "full")
 _TIE_EPSILON = 1e-9
 
 Key = Tuple[str, str, str]
@@ -21,16 +22,31 @@ class SignatureScore:
     missing: List[str] = field(default_factory=list)
 
 
+def _windows_for(check: dict, windows: Dict[str, bytes], signature_id: str):
+    """Return the (name, data) pairs a check may run on, honoring its 'window' key."""
+    scope = check.get("window")
+    if scope is None:
+        return list(windows.items()), "no samples to test"
+    if scope not in WINDOW_NAMES:
+        raise ValueError(f"{signature_id}: unknown window {scope!r}")
+    if scope in windows:
+        return [(scope, windows[scope])], f"window {scope!r} not available"
+    if "full" in windows:
+        return [("full", windows["full"])], f"window {scope!r} not available"
+    return [], f"window {scope!r} not available"
+
+
 def score_signature(signature: Signature, windows: Dict[str, bytes]) -> SignatureScore:
-    """Return the share of checks that match. A check matches if any window matches."""
+    """Return the share of checks that match. A check matches if any allowed window matches."""
     evidence: List[str] = []
     missing: List[str] = []
     matched = 0
 
     for check in signature.checks:
+        scoped, empty_detail = _windows_for(check, windows, signature.id)
         hit: Optional[Tuple[str, str]] = None
-        last_detail = "no samples to test"
-        for name, data in windows.items():
+        last_detail = empty_detail
+        for name, data in scoped:
             outcome = run_check(check, data)
             last_detail = outcome.detail
             if outcome.matched:
