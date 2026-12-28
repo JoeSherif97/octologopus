@@ -1,18 +1,20 @@
 """Check types: the building blocks of signature rules.
 
 Each check receives the raw bytes of one sample window and returns whether it
-matched, together with a short detail text for the evidence list.
+matched, a short detail text for the evidence list, and, for line-based checks,
+the share of lines that matched (used to detect mixed-format files).
 """
 
 import re
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 
 @dataclass(frozen=True)
 class CheckResult:
     matched: bool
     detail: str
+    ratio: Optional[float] = None
 
 
 def _require(check: Dict[str, Any], key: str) -> Any:
@@ -42,12 +44,13 @@ def _line_regex(data: bytes, check: Dict[str, Any]) -> CheckResult:
     min_ratio = float(check.get("min_ratio", 0.5))
     lines = _text_lines(data)
     if not lines:
-        return CheckResult(False, "no lines to test")
+        return CheckResult(False, "no lines to test", 0.0)
     hits = sum(1 for line in lines if pattern.search(line))
     ratio = hits / len(lines)
     return CheckResult(
         ratio >= min_ratio,
         f"{hits}/{len(lines)} lines match the pattern (need {min_ratio:.0%})",
+        ratio,
     )
 
 
@@ -84,13 +87,14 @@ def _delimiter(data: bytes, check: Dict[str, Any]) -> CheckResult:
     min_ratio = float(check.get("min_ratio", 0.5))
     lines = [line for line in _text_lines(data) if line.strip()]
     if not lines:
-        return CheckResult(False, "no lines to test")
+        return CheckResult(False, "no lines to test", 0.0)
     hits = sum(1 for line in lines if len(line.split(character)) >= min_fields)
     ratio = hits / len(lines)
     return CheckResult(
         ratio >= min_ratio,
         f"{hits}/{len(lines)} lines have at least {min_fields} fields "
         f"(need {min_ratio:.0%})",
+        ratio,
     )
 
 

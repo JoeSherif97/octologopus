@@ -8,6 +8,7 @@ from octologopus.result import UNKNOWN, Result
 from octologopus.signatures import Signature
 
 DEFAULT_THRESHOLD = 0.7
+DEFAULT_MIXED_THRESHOLD = 0.5
 WINDOW_NAMES = ("start", "middle", "end", "full")
 _TIE_EPSILON = 1e-9
 
@@ -18,6 +19,7 @@ Key = Tuple[str, str, str]
 class SignatureScore:
     signature: Signature
     fraction: float
+    resemblance: float = 0.0
     evidence: List[str] = field(default_factory=list)
     missing: List[str] = field(default_factory=list)
 
@@ -37,21 +39,31 @@ def _windows_for(check: dict, windows: Dict[str, bytes], signature_id: str):
 
 
 def score_signature(signature: Signature, windows: Dict[str, bytes]) -> SignatureScore:
-    """Return the share of checks that match. A check matches if any allowed window matches."""
+    """Return the share of checks that match, and the resemblance used for mixed-format warnings.
+
+    A check matches if any allowed window matches. Its resemblance is 1.0 when it
+    matches, otherwise the best line ratio it reached in any window (0.0 if none).
+    """
     evidence: List[str] = []
     missing: List[str] = []
     matched = 0
+    resemblance_total = 0.0
 
     for check in signature.checks:
         scoped, empty_detail = _windows_for(check, windows, signature.id)
         hit: Optional[Tuple[str, str]] = None
         last_detail = empty_detail
+        best_resemblance = 0.0
         for name, data in scoped:
             outcome = run_check(check, data)
             last_detail = outcome.detail
             if outcome.matched:
-                hit = (name, outcome.detail)
-                break
+                best_resemblance = 1.0
+                if hit is None:
+                    hit = (name, outcome.detail)
+            elif outcome.ratio is not None:
+                best_resemblance = max(best_resemblance, outcome.ratio)
+        resemblance_total += best_resemblance
         if hit is not None:
             matched += 1
             window_name, detail = hit
@@ -59,8 +71,14 @@ def score_signature(signature: Signature, windows: Dict[str, bytes]) -> Signatur
         else:
             missing.append(f"{signature.id}: {last_detail}")
 
-    fraction = matched / len(signature.checks)
-    return SignatureScore(signature, fraction, evidence, missing)
+    total = len(signature.checks)
+    return SignatureScore(
+        signature,
+        matched / total,
+        resemblance_total / total,
+        evidence,
+        missing,
+    )
 
 
 def _key(signature: Signature) -> Key:
@@ -71,14 +89,38 @@ def _label(key: Key) -> str:
     return "/".join(key)
 
 
+def _mixed_warnings(
+    best_family: str,
+    groups: Dict[Key, List[SignatureScore]],
+    mixed_threshold: float,
+) -> List[str]:
+    """One warning per other family whose resemblance reaches the mixed threshold."""
+    strongest: Dict[str, Tuple[float, Key]] = {}
+    for key, items in groups.items():
+        family = key[0]
+        if family == best_family:
+            continue
+        level = max(item.resemblance for item in items)
+        if level >= mixed_threshold:
+            if family not in strongest or level > strongest[family][0]:
+                strongest[family] = (level, key)
+    return [
+        f"mixed formats: also resembles {_label(key)} at {level:.2f}"
+        for family, (level, key) in sorted(strongest.items())
+    ]
+
+
 def detect(
     signatures: Sequence[Signature],
     windows: Dict[str, bytes],
     threshold: float = DEFAULT_THRESHOLD,
     warnings: Optional[List[str]] = None,
+    mixed_threshold: float = DEFAULT_MIXED_THRESHOLD,
 ) -> Result:
     if not 0.0 < threshold <= 1.0:
         raise ValueError(f"threshold must be in (0, 1], got {threshold}")
+    if not 0.0 < mixed_threshold <= 1.0:
+        raise ValueError(f"mixed_threshold must be in (0, 1], got {mixed_threshold}")
 
     notes = list(warnings or [])
 
@@ -121,4 +163,5 @@ def detect(
     result.record = record
     result.evidence = [line for item in items for line in item.evidence]
     result.missing = [line for item in items for line in item.missing]
+    result.warnings.extend(_mixed_warnings(family, groups, mixed_threshold))
     return result
