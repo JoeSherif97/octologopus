@@ -1,0 +1,15 @@
+- id: network.zeek.tsv
+  family: network
+  product: zeek
+  checks:
+    - type: header_line
+      prefix: '#separator \x09'
+    - type: header_line
+      prefix: '#fields'
+    - type: header_line
+      prefix: '#types'
+    - type: field_names
+      line_prefix: '#fields'
+      separator: "\t"
+      names: [ts, uid, id.orig_h, id.resp_h]
+  weight: 1.0
