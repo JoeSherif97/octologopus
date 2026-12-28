@@ -2,7 +2,8 @@
 
 Samples are fetched on demand, checked against the sha256 in SOURCES.md, and
 never committed to git. A source whose sha256 is 'pending' is downloaded and
-its computed hash is printed, so it can be pinned in SOURCES.md.
+its computed hash is printed. Run with --pin to write those hashes into
+SOURCES.md; that trusts the download, so review the hashes first.
 """
 
 import argparse
@@ -12,7 +13,7 @@ import sys
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, List
+from typing import Callable, Dict, List
 
 HERE = Path(__file__).resolve().parent
 CORPUS_ROOT = HERE / "corpus"
@@ -100,6 +101,27 @@ def load_sources(path: Path = SOURCES_FILE) -> List[Source]:
     return rows
 
 
+def pin_rows(text: str, pins: Dict[str, str]) -> str:
+    """Replace 'pending' with the given hash for the listed ids only. Other lines are kept as they are."""
+    out: List[str] = []
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\r\n")
+        ending = line[len(body):]
+        stripped = body.strip()
+        if stripped.startswith("|"):
+            cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+            if (
+                len(cells) == len(COLUMNS)
+                and cells[0] in pins
+                and cells[4].lower() == PENDING
+            ):
+                cells[4] = pins[cells[0]]
+                out.append("| " + " | ".join(cells) + " |" + ending)
+                continue
+        out.append(line)
+    return "".join(out)
+
+
 def sha256_of(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as fh:
@@ -152,6 +174,11 @@ def fetch_one(
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Download corpus samples listed in SOURCES.md.")
     parser.add_argument("--list", action="store_true", help="list the sources and exit")
+    parser.add_argument(
+        "--pin",
+        action="store_true",
+        help="write computed hashes into SOURCES.md for pending sources",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -167,13 +194,20 @@ def main(argv=None) -> int:
         return 0
 
     errors = 0
+    pins: Dict[str, str] = {}
     for source in sources:
         outcome = fetch_one(source)
         print(f"[{outcome.status}] {outcome.source.id}: {outcome.message}")
-        if outcome.status == "unpinned":
+        if outcome.status == "unpinned" and outcome.computed:
             print(f"    sha256 {outcome.computed}  (paste into SOURCES.md to pin)")
+            pins[source.id] = outcome.computed
         if outcome.status == "error":
             errors += 1
+
+    if args.pin and pins:
+        text = SOURCES_FILE.read_text(encoding="utf-8")
+        SOURCES_FILE.write_text(pin_rows(text, pins), encoding="utf-8")
+        print(f"pinned {len(pins)} source(s) in {SOURCES_FILE.name}")
 
     print(f"{len(sources)} source(s), {errors} error(s)")
     return 1 if errors else 0
